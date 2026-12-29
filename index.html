@@ -127,12 +127,13 @@ function render(){
  ({home:boss()?bossHome:home,work,pays,report,lists})[screen]();
 }
 function login(){
- $('#main').innerHTML=`<div class="card"><button id="g" class="primary wide">Войти через Google</button></div>
+ $('#main').innerHTML=`<div class="card"><button id="g" class="primary wide">Войти через Google</button><p id="diag" class="small">Версия 1.5</p></div>
  <div class="card"><div class="f"><label>Имя (только для регистрации)</label><input id="ln" class="wide" autocomplete="name"></div><div class="f"><label>Почта</label><input id="le" type="email" class="wide" autocomplete="email"></div><div class="f"><label>Пароль (не короче 6 знаков)</label><input id="lp" type="password" class="wide"></div>
  <button id="li" class="primary wide">Войти</button><button id="reg" class="wide rep">Зарегистрироваться</button><button id="forgot" class="wide rep">Забыли пароль?</button></div>`;
  const err=e=>alert(({'auth/invalid-credential':'Неверная почта или пароль','auth/email-already-in-use':'Эта почта уже зарегистрирована','auth/weak-password':'Пароль слишком короткий','auth/invalid-email':'Проверьте почту','auth/unauthorized-domain':'Адрес сайта не добавлен в разрешённые домены Firebase','auth/popup-blocked':'Браузер заблокировал окно входа'})[e.code]||'Не удалось войти: '+e.code);
  const mail=()=>$('#le').value.trim(),pass=()=>$('#lp').value;
- $('#g').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(err);
+ $('#g').onclick=()=>{const say=x=>{const d=$('#diag');if(d)d.textContent=x};say('Ждём ответ Google (до 15 секунд)…');
+  signInWithPopup(auth,new GoogleAuthProvider()).then(()=>say('Вход выполнен')).catch(e=>say('ОШИБКА: '+e.code+' | '+e.message+' | адрес: '+location.hostname))};
  $('#li').onclick=()=>signInWithEmailAndPassword(auth,mail(),pass()).catch(err);
  $('#reg').onclick=async()=>{const n=$('#ln').value.trim();if(!n){alert('Напишите имя');return}
   try{pendingName=n;const c=await createUserWithEmailAndPassword(auth,mail(),pass());await updateProfile(c.user,{displayName:n});await setDoc(doc(fs,'users',c.user.uid),{name:n},{merge:true})}catch(e){err(e)}};
