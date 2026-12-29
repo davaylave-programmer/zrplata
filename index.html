@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>зрЯплата</title>
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#1f6f50">
+<style>
+:root{--bg:#f4f5f2;--card:#fff;--ink:#1c2420;--mute:#68736d;--line:#dde1dc;--acc:#1f6f50;--bad:#b3362b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+header{position:sticky;top:0;background:var(--acc);color:#fff;display:flex;gap:10px;align-items:center;padding:10px 16px;z-index:2}
+header h1{font-size:19px;margin:0;flex:1}
+header button{background:transparent;color:#fff;border:1px solid #ffffff66}
+main{padding:14px 10px 110px;max-width:820px;margin:auto}
+button,input,select{font:inherit;border-radius:9px;border:1px solid var(--line);padding:9px 11px;background:var(--card);color:var(--ink)}
+button{cursor:pointer}
+.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+.wide{width:100%}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:12px}
+.name{display:flex;justify-content:space-between;font-weight:600;background:none;border:0;padding:0;width:100%}
+.nums{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:10px;align-items:end}
+.nums small,label{display:block;color:var(--mute);font-size:13px;margin-bottom:3px}
+.nums b{display:block;padding:9px 0;font-variant-numeric:tabular-nums}
+.nums .pay{text-align:left;font-weight:600}
+dialog h3{margin:0 0 12px}dialog table{margin-top:12px}
+.neg{color:var(--bad)}
+.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{padding:9px 4px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--mute);font-weight:500}
+td.n,th.n{text-align:right}
+td.w{white-space:normal;min-width:76px}th:first-child,td:first-child{padding-left:8px}
+tbody tr{cursor:pointer}
+.total{position:fixed;right:14px;bottom:14px;background:var(--ink);color:#fff;border-radius:12px;padding:10px 16px;font-size:20px;font-weight:700;text-align:right}
+.total small{display:block;font-size:12px;font-weight:400;opacity:.75}
+dialog{border:0;border-radius:14px;padding:16px;width:min(440px,94vw);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#0008}
+dialog .f{margin-bottom:10px}
+dialog input,dialog select,dialog textarea{width:100%}
+textarea{font:13px monospace;height:150px}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.chips button{font-size:13px;padding:5px 9px}
+.tabs{display:flex;gap:6px}.tabs button{flex:1}
+.item{display:flex;gap:8px;margin-top:8px}.item input{flex:1;min-width:0}
+.rep{margin-top:10px;color:var(--acc)}
+summary{cursor:pointer}dl{display:grid;grid-template-columns:1fr auto;gap:4px 10px;margin:8px 0 0}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.note{border-left:4px solid var(--bad)}.wait{border-left:4px solid #c98a00}
+.card p{margin:4px 0}.small{font-size:13px;color:var(--mute)}
+.empty{padding:22px;color:var(--mute);text-align:center}
+</style></head><body>
+<header><button id="back">←</button><h1 id="title"></h1><button id="lists">Списки</button><button id="out">Выйти</button></header>
+<main id="main"></main>
+<div id="total"></div>
+<dialog id="dlg"></dialog>
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
+import {getAuth,onAuthStateChanged,GoogleAuthProvider,signInWithPopup,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendPasswordResetEmail,updateProfile,signOut} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+import {initializeFirestore,persistentLocalCache,doc,collection,getDoc,getDocs,setDoc,onSnapshot,writeBatch,terminate,clearIndexedDbPersistence} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+const app=initializeApp({
+  apiKey:"AIzaSyD4E2Jsi29hgeDeoDFPPYi34es5nDuFUWc",
+  authDomain:"zrplata-1db0a.firebaseapp.com",
+  projectId:"zrplata-1db0a",
+  storageBucket:"zrplata-1db0a.firebasestorage.app",
+  messagingSenderId:"716554777486",
+  appId:"1:716554777486:web:ba47db8cc5a7271a9c6adf"
+});
+const auth=getAuth(app), fs=initializeFirestore(app,{localCache:persistentLocalCache()});
+
+const fresh=()=>({currency:'₴',workers:[],names:{},emails:{},curs:{},alias:{},works:[],notes:[],rows:[],pays:[],notices:[],prices:{},role:'',me:'',rper:{period:'week',day:5},cfg:{}});
+let S=fresh(), unsubs=[], status='';
+const fail=e=>alert(e.code==='permission-denied'?'База отклонила действие: проверьте правила доступа в Firebase':'Ошибка: '+(e.code||e.message));
+const ref=(uid,list,id)=>doc(fs,'users',uid,list,id);
+// настройки: у Работодателя свои, у Исполнителя свои
+function save(){
+ const p=S.role==='Р'?setDoc(doc(fs,'boss','settings'),{alias:S.alias,rper:S.rper,cfg:S.cfg})
+  :setDoc(doc(fs,'users',S.me),{currency:S.currency,works:S.works,notes:S.notes,prices:S.prices,cfg:S.cfg[S.me]||{period:'week',day:5}},{merge:true});
+ p.catch(fail);
+}
+// запись и сообщение Исполнителю уходят одной пачкой
+function write(list,uid,id,data,note){
+ const b=writeBatch(fs);
+ if(data===null)b.delete(ref(uid,list,id));else b.set(ref(uid,list,id),data,{merge:true});
+ if(note)b.set(ref(uid,'notices',newId()),{...note,date:today(),read:false});
+ b.commit().catch(fail);
+}
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const num=v=>{const n=parseFloat(String(v).replace(/\s/g,'').replace(',','.'));return isFinite(n)?n:0};
+const round=n=>Math.round((n+Number.EPSILON)*100)/100;
+const money=n=>round(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
+const CUR={'₴':'гривна','$':'доллар','€':'евро','zł':'злотый','£':'фунт','₽':'рубль'};
+const cash=(n,w)=>money(n)+'\u00a0'+(w?S.curs[w]||'₴':S.role==='Р'?S.curs[who]||'₴':S.currency);
+const sum=r=>round(r.price*r.qty);
+const total=a=>round(a.reduce((x,y)=>x+y,0));
+const rowsOf=w=>S.rows.filter(r=>r.worker===w);
+const paysOf=w=>S.pays.filter(p=>p.worker===w);
+const earned=w=>total(rowsOf(w).map(sum));
+const paid=w=>total(paysOf(w).filter(p=>p.ok).map(p=>p.amount));
+const pending=w=>total(paysOf(w).filter(p=>!p.ok).map(p=>p.amount));
+const dmy=d=>d.split('-').reverse().slice(0,2).join('.');
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const opts=(list,sel)=>list.map(x=>`<option ${x===sel?'selected':''}>${esc(x)}</option>`).join('');
+const boss=()=>S.role==='Р';
+const nameOf=w=>(boss()&&S.alias[w])||S.names[w]||'';
+const PER={day:'по дням',week:'по неделям',month:'по месяцам'};
+const DAYS=['понедельник','вторник','среда','четверг','пятница','суббота','воскресенье'];
+const cfg=w=>S.cfg[w]||{period:'week',day:5};
+const shiftDate=(d,n)=>new Date(Date.parse(d)+n*864e5).toISOString().slice(0,10);
+const full=d=>d.split('-').reverse().join('.');
+function periodOf(date,c){
+ if(c.period==='day')return [date,date];
+ if(c.period==='month'){const [y,m]=date.split('-').map(Number);return [date.slice(0,8)+'01',new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)]}
+ const dow=new Date(date).getUTCDay()||7,end=shiftDate(date,(c.day-dow+7)%7);return [shiftDate(end,-6),end];
+}
+
+let screen='home',who='',anchor=today();
+const rowText=r=>`${dmy(r.date)} ${r.shift}, ${r.work}: ${money(r.price)} × ${money(r.qty)} = ${cash(sum(r))}${r.note?' ('+r.note+')':''}`;
+const payText=p=>`выплата ${full(p.date)}: ${cash(p.amount)}${p.note?' ('+p.note+')':''}`;
+
+function render(){
+ $('#back').hidden=!S.role||screen==='home';
+ $('#lists').hidden=!S.role||screen!=='home';
+ $('#out').hidden=!S.role;
+ $('#title').textContent=!S.role?'зрЯплата':screen==='home'?(boss()?'Работодатель':nameOf(S.me)):screen==='lists'?'Списки':nameOf(who);
+ $('#total').innerHTML='';
+ if(!S.role){$('#main').innerHTML=status;return}
+ ({home:boss()?bossHome:home,work,pays,report,lists})[screen]();
+}
+function login(){
+ $('#main').innerHTML=`<div class="card"><button id="g" class="primary wide">Войти через Google</button></div>
+ <div class="card"><div class="f"><label>Имя (только для регистрации)</label><input id="ln" class="wide" autocomplete="name"></div><div class="f"><label>Почта</label><input id="le" type="email" class="wide" autocomplete="email"></div><div class="f"><label>Пароль (не короче 6 знаков)</label><input id="lp" type="password" class="wide"></div>
+ <button id="li" class="primary wide">Войти</button><button id="reg" class="wide rep">Зарегистрироваться</button><button id="forgot" class="wide rep">Забыли пароль?</button></div>`;
+ const err=e=>alert(({'auth/invalid-credential':'Неверная почта или пароль','auth/email-already-in-use':'Эта почта уже зарегистрирована','auth/weak-password':'Пароль слишком короткий','auth/invalid-email':'Проверьте почту','auth/unauthorized-domain':'Адрес сайта не добавлен в разрешённые домены Firebase','auth/popup-blocked':'Браузер заблокировал окно входа'})[e.code]||'Не удалось войти: '+e.code);
+ const mail=()=>$('#le').value.trim(),pass=()=>$('#lp').value;
+ $('#g').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(err);
+ $('#li').onclick=()=>signInWithEmailAndPassword(auth,mail(),pass()).catch(err);
+ $('#reg').onclick=async()=>{const n=$('#ln').value.trim();if(!n){alert('Напишите имя');return}
+  try{pendingName=n;const c=await createUserWithEmailAndPassword(auth,mail(),pass());await updateProfile(c.user,{displayName:n});await setDoc(doc(fs,'users',c.user.uid),{name:n},{merge:true})}catch(e){err(e)}};
+ $('#forgot').onclick=()=>sendPasswordResetEmail(auth,mail()).then(()=>alert('Если такая почта зарегистрирована, письмо отправлено')).catch(err);
+}
+let pendingName='';
+const list=s=>s.docs.map(d=>({id:d.id,...d.data()}));
+const listen=(r,f)=>unsubs.push(onSnapshot(r,f,fail));
+// записи одного исполнителя
+function follow(uid){
+ for(const name of ['rows','pays','notices'])listen(collection(fs,'users',uid,name),s=>{
+  S[name]=S[name].filter(x=>x.worker!==uid).concat(list(s).map(x=>({...x,worker:uid}))).sort((a,b)=>a.id.localeCompare(b.id));render()});
+}
+onAuthStateChanged(auth,async user=>{
+ unsubs.forEach(u=>u());unsubs=[];S=fresh();screen='home';who='';$('#dlg').close();
+ if(!user){status='';render();login();return}
+ status='<div class="empty">Загрузка…</div>';render();
+ try{
+  let all=null;
+  try{all=await getDocs(collection(fs,'users'))}catch(e){if(e.code!=='permission-denied')throw e}
+  if(all){ // список всех исполнителей доступен только Работодателю
+   S.role='Р';
+   const st=await getDoc(doc(fs,'boss','settings'));if(st.exists())Object.assign(S,st.data());
+   const seen=new Set();
+   listen(collection(fs,'users'),s=>{const users=list(s).filter(u=>u.id!==user.uid);
+    S.workers=users.map(u=>u.id);
+    users.forEach(u=>{S.names[u.id]=u.name||u.email;S.emails[u.id]=u.email;S.curs[u.id]=u.currency;if(!seen.has(u.id)){seen.add(u.id);follow(u.id)}});
+    S.works=[...new Set(users.flatMap(u=>u.works||[]))];render()});
+  }else{
+   const me=doc(fs,'users',user.uid),old=await getDoc(me);
+   const name=old.data()?.name||user.displayName||pendingName||user.email.split('@')[0];
+   await setDoc(me,{name,email:user.email},{merge:true});
+   S.role='И';S.me=user.uid;S.workers=[user.uid];
+   listen(me,s=>{const u=s.data()||{};S.names[user.uid]=u.name;S.currency=u.currency||'₴';S.works=u.works||[];S.notes=u.notes||[];S.prices=u.prices||{};if(u.cfg)S.cfg[user.uid]=u.cfg;render()});
+   follow(user.uid);
+  }
+ }catch(e){status=`<div class="empty">Не удалось открыть базу (${esc(e.code||e.message)}). Проверьте интернет и правила доступа, затем обновите страницу.</div>`;render()}
+});
+function home(){
+ who=S.me;
+ const news=S.notices.filter(n=>n.worker===who).reverse(),fresh=news.filter(n=>!n.read);
+ const item=n=>`<p>${esc(n.text)}</p><p><b>Причина:</b> ${esc(n.reason)}</p><p class="small">${full(n.date)}</p>`;
+ $('#main').innerHTML=fresh.map(n=>`<div class="card note"><b>Изменение от Работодателя</b>${item(n)}<button class="wide" data-read="${n.id}">Прочитано</button></div>`).join('')
+ +`<div class="card"><dl><dt>Заработано</dt><dd>${cash(earned(who))}</dd><dt>Выплаты подтверждены</dt><dd>${cash(paid(who))}</dd><dt>Ждут подтверждения</dt><dd>${cash(pending(who))}</dd><dt><b>Остаток</b></dt><dd><b>${cash(earned(who)-paid(who))}</b></dd></dl></div>
+ <div class="row card"><button id="w" class="primary">Работы</button><button id="p" class="primary">Выплаты</button><button id="r">Сводка</button></div>
+ <div class="card"><label for="cur">Валюта</label><select id="cur" class="wide">${Object.entries(CUR).map(([k,v])=>`<option value="${k}" ${k===S.currency?'selected':''}>${k} ${v}</option>`).join('')}</select></div>
+ ${news.length>fresh.length?`<details class="card"><summary>История изменений</summary>${news.filter(n=>n.read).map(item).join('<hr>')}</details>`:''}`;
+ document.querySelectorAll('[data-read]').forEach(b=>b.onclick=()=>{write('notices',S.me,b.dataset.read,{read:true})});
+ $('#w').onclick=()=>go('work');$('#p').onclick=()=>go('pays');$('#r').onclick=()=>go('report');
+ $('#cur').onchange=e=>{S.currency=e.target.value;save();render()};
+}
+const go=s=>{screen=s;render()};
+function periodControls(c){return `<div class="row"><div><label for="per">Расчёт</label><select id="per" class="wide">${[['day','день'],['week','неделя'],['month','месяц']].map(([k,v])=>`<option value="${k}" ${c.period===k?'selected':''}>${v}</option>`).join('')}</select></div>
+ ${c.period==='week'?`<div><label for="rday">Расчётный день</label><select id="rday" class="wide">${DAYS.map((d,i)=>`<option value="${i+1}" ${c.day===i+1?'selected':''}>${d}</option>`).join('')}</select></div>`:''}</div>`}
+function bindPeriod(c,set){$('#per').onchange=e=>set({...c,period:e.target.value});if($('#rday'))$('#rday').onchange=e=>set({...c,day:+e.target.value})}
+function bossHome(){
+ const c=S.rper,[from,to]=periodOf(anchor,c),inP=x=>x.date>=from&&x.date<=to,upto=x=>x.date<=to;
+ const data=S.workers.map(w=>({w,e:total(rowsOf(w).filter(inP).map(sum)),p:total(paysOf(w).filter(x=>x.ok&&inP(x)).map(x=>x.amount)),
+  o:total(rowsOf(w).filter(upto).map(sum))-total(paysOf(w).filter(x=>x.ok&&upto(x)).map(x=>x.amount)),n:paysOf(w).filter(x=>!x.ok).length}));
+ $('#main').innerHTML=periodControls(c)+`<div class="row card"><button id="prev">◀</button><input type="date" id="anc" value="${anchor}"><button id="next">▶</button></div>
+ <p style="text-align:center"><b>${from===to?full(from):dmy(from)+' – '+full(to)}</b></p>
+ <div class="scroll"><table><thead><tr><th>Исполнитель</th><th class="n">Заработано</th><th class="n">Оплачено</th><th class="n">Остаток</th></tr></thead><tbody>${data.map((d,i)=>`<tr data-open="${i}"><td class="w">${esc(nameOf(d.w))}${d.n?` <b class="neg">• ${d.n} на подтверждении</b>`:''}</td><td class="n">${money(d.e)}</td><td class="n">${money(d.p)}</td><td class="n"><b>${cash(d.o,d.w)}</b></td></tr>`).join('')||'<tr><td colspan="4">Пока нет исполнителей</td></tr>'}</tbody></table></div>
+ <p class="small">Заработано и оплачено за период, остаток на его конец с учётом прошлых периодов.</p>`;
+ bindPeriod(c,v=>{S.rper=v;save();render()});
+ $('#anc').onchange=e=>{if(e.target.value){anchor=e.target.value;render()}};
+ $('#prev').onclick=()=>{anchor=shiftDate(from,-1);render()};$('#next').onclick=()=>{anchor=shiftDate(to,1);render()};
+ document.querySelectorAll('[data-open]').forEach(t=>t.onclick=()=>{who=S.workers[t.dataset.open];go('report')});
+}
+function movement(w){
+ const c=S.cfg[w]||{period:'week',day:5},map={};
+ const get=d=>{const [from,to]=periodOf(d,c);return map[from]||(map[from]={from,to,rows:[],pays:[]})};
+ rowsOf(w).forEach(r=>get(r.date).rows.push(r));paysOf(w).forEach(p=>get(p.date).pays.push(p));
+ let bal=0;
+ return Object.values(map).sort((a,b)=>a.from.localeCompare(b.from)).map(p=>{p.start=bal;p.earned=total(p.rows.map(sum));p.paid=total(p.pays.filter(x=>x.ok).map(x=>x.amount));bal=p.end=round(bal+p.earned-p.paid);return p}).reverse();
+}
+function report(){
+ const c=S.cfg[who]||{period:'week',day:5},list=movement(who);
+ $('#main').innerHTML=periodControls(c)+(boss()?'<div class="row card"><button id="w" class="primary">Работы</button><button id="p" class="primary">Выплаты</button></div>':'')
+ +(list.map(p=>`<div class="card"><b>${p.from===p.to?full(p.from):dmy(p.from)+' – '+full(p.to)}</b><dl><dt>Остаток на начало</dt><dd>${cash(p.start)}</dd><dt>Заработано</dt><dd>+ ${cash(p.earned)}</dd><dt>Выплачено</dt><dd>− ${cash(p.paid)}</dd><dt><b>Остаток на конец</b></dt><dd><b>${cash(p.end)}</b></dd></dl></div>`).join('')||'<div class="empty">Пока нет движения денег</div>');
+ bindPeriod(c,v=>{S.cfg[who]=v;save();render()});
+ if(boss()){$('#w').onclick=()=>go('work');$('#p').onclick=()=>go('pays')}
+}
+function work(){
+ const rows=rowsOf(who).sort((a,b)=>a.date.localeCompare(b.date));
+ $('#main').innerHTML=(boss()?'<p class="small">Нажмите на строку, чтобы изменить или удалить.</p>':'<button id="add" class="primary wide">+ Добавить строку</button>')+`<div class="scroll">${rows.length?`<table><thead><tr><th>Дата</th><th>Работа</th><th class="n">Цена</th><th class="n">Сделано</th><th class="n">Сумма</th><th>Заметка</th></tr></thead><tbody>${rows.map(r=>`<tr data-id="${r.id}"><td>${dmy(r.date)} ${r.shift}</td><td class="w">${esc(r.work)}</td><td class="n">${money(r.price)}</td><td class="n">${money(r.qty)}</td><td class="n"><b>${money(sum(r))}</b></td><td>${esc(r.note)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Пока нет строк</div>'}</div>`;
+ $('#total').innerHTML=`<div class="total"><small>Итого</small>${cash(earned(who))}</div>`;
+ if($('#add'))$('#add').onclick=()=>editRow();
+ document.querySelectorAll('tr[data-id]').forEach(t=>t.onclick=()=>editRow(S.rows.find(r=>r.id===t.dataset.id)));
+}
+const reasonField=()=>boss()?'<div class="f"><label>Причина изменения (увидит исполнитель)</label><input id="why"></div>':'';
+function needReason(){if(boss()&&!$('#why').value.trim()){alert('Напишите причину');return true}return false}
+const buttons=item=>`<div class="row">${item?'<button id="del" class="neg">Удалить</button>':''}<button id="no">Отмена</button><button id="ok" class="primary">Сохранить</button></div>`;
+function bindDelete(item,list,text){if(!item)return;$('#del').onclick=e=>{if(needReason())return;const b=e.target;if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Точно удалить?';return}
+ write(list,item.worker,item.id,null,boss()&&{text:'Удалено: '+text(item),reason:$('#why').value.trim()});$('#dlg').close()}}
+function commit(item,list,v,text){
+ if(needReason())return;
+ if(!item)write(list,who,newId(),v);
+ else if(!Object.keys(v).every(k=>v[k]===item[k]))write(list,item.worker,item.id,v,boss()&&{text:`Было: ${text(item)}. Стало: ${text({...item,...v})}`,reason:$('#why').value.trim()});
+ $('#dlg').close();
+}
+function editRow(row){
+ const last=rowsOf(who).at(-1),r=row||{date:last?.date||today(),shift:last?.shift||'д',work:'',price:'',qty:'',note:''},d=$('#dlg');
+ d.innerHTML=`<div class="f row"><div><label>Дата</label><input type="date" id="fd" value="${r.date}"></div><div><label>Смена</label><select id="fs"><option value="д">день</option><option value="н" ${r.shift==='н'?'selected':''}>ночь</option></select></div></div>
+ <div class="f"><label>Работа${S.works.length?'':' (сначала добавьте в «Списки»)'}</label><select id="fw"><option value="">Выберите…</option>${opts(r.work&&!S.works.includes(r.work)?[...S.works,r.work]:S.works,r.work)}</select></div>
+ <div class="f row"><div><label>Цена за ед.</label><input id="fp" inputmode="decimal" value="${r.price}"></div><div><label>Сделано</label><input id="fq" inputmode="decimal" value="${r.qty}"></div></div>
+ <div class="f"><label>Заметка</label><input id="fn" list="nl" value="${esc(r.note)}"><datalist id="nl">${S.notes.map(n=>`<option value="${esc(n)}">`).join('')}</datalist></div>${reasonField()}${buttons(row)}`;
+ $('#fw').onchange=()=>$('#fp').value=S.prices[who+'|'+$('#fw').value]??'';
+ $('#no').onclick=()=>d.close();bindDelete(row,'rows',rowText);
+ $('#ok').onclick=()=>{const v={date:$('#fd').value,shift:$('#fs').value,work:$('#fw').value,price:num($('#fp').value),qty:num($('#fq').value),note:$('#fn').value.trim()};
+  if(!v.date||!v.work||!$('#fp').value||!$('#fq').value){alert('Заполните дату, работу, цену и количество');return}
+  if(!boss()){S.prices[who+'|'+v.work]=v.price;if(v.note&&!S.notes.includes(v.note))S.notes.push(v.note);save()}
+  commit(row,'rows',v,rowText)};
+ d.showModal();
+}
+function pays(){
+ const list=paysOf(who).sort((a,b)=>b.date.localeCompare(a.date));
+ $('#main').innerHTML=(boss()?'':'<button id="add" class="primary wide">+ Записать выплату</button>')
+ +(list.map(p=>`<div class="card ${p.ok?'':'wait'}"><p><b>${cash(p.amount)}</b> · ${full(p.date)} ${esc(p.note)}</p><p class="small">${p.ok?'Подтверждено Работодателем':'Ждёт подтверждения'}</p><div class="row">${boss()&&!p.ok?`<button class="primary" data-ok="${p.id}">Подтвердить</button>`:''}<button data-ed="${p.id}">Изменить</button></div></div>`).join('')||'<div class="empty">Выплат пока нет</div>');
+ if($('#add'))$('#add').onclick=()=>editPay();
+ document.querySelectorAll('[data-ok]').forEach(b=>b.onclick=()=>{write('pays',who,b.dataset.ok,{ok:true})});
+ document.querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>editPay(S.pays.find(p=>p.id===b.dataset.ed)));
+}
+function editPay(item){
+ const d=$('#dlg');
+ d.innerHTML=`<div class="f row"><div><label>Дата</label><input type="date" id="pd" value="${item?item.date:today()}"></div><div><label>Сумма</label><input id="pa" inputmode="decimal" value="${item?item.amount:''}"></div></div><div class="f"><label>Комментарий</label><input id="pn" value="${esc(item?.note)}"></div>${reasonField()}${buttons(item&&(boss()||!item.ok))}`;
+ $('#no').onclick=()=>d.close();bindDelete($('#del')?item:null,'pays',payText);
+ $('#ok').onclick=()=>{const v={date:$('#pd').value,amount:num($('#pa').value),note:$('#pn').value.trim()};
+  if(!v.date||!v.amount){alert('Укажите дату и сумму');return}
+  // изменённая или новая выплата Исполнителя снова ждёт подтверждения
+  const changed=!item||Object.keys(v).some(k=>v[k]!==item[k]);
+  if(!boss()&&changed)v.ok=false; if(!item)v.ok=false;
+  commit(item,'pays',v,payText)};
+ d.showModal();
+}
+function lists(){
+ if(boss()){$('#main').innerHTML='<p class="small">Имя здесь видите только вы. Учётная запись исполнителя не меняется.</p>'+S.workers.map((w,i)=>`<div class="card"><label>${esc(S.names[w])} · ${esc(S.emails[w])}</label><input class="wide" data-al="${i}" value="${esc(nameOf(w))}"></div>`).join('');
+  document.querySelectorAll('[data-al]').forEach(x=>x.onchange=()=>{const w=S.workers[x.dataset.al];S.alias[w]=x.value.trim();if(!S.alias[w])delete S.alias[w];x.value=nameOf(w);save()});return}
+ $('#main').innerHTML=['works','notes'].map(k=>`<div class="card"><b>${k==='works'?'Работы':'Заметки'}</b><div class="item"><input id="new-${k}" placeholder="Новая запись"><button data-add="${k}">Добавить</button></div>${S[k].map((x,i)=>`<div class="item"><input value="${esc(x)}" data-k="${k}" data-i="${i}"><button data-k="${k}" data-x="${i}" aria-label="Удалить">✕</button></div>`).join('')}</div>`).join('');
+ document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const k=b.dataset.add,v=$('#new-'+k).value.trim();if(v&&!S[k].includes(v)){S[k].push(v);save();render()}});
+ document.querySelectorAll('input[data-i]').forEach(x=>x.onchange=()=>{const k=x.dataset.k,v=x.value.trim();if(v){S[k][x.dataset.i]=v;save()}render()});
+ document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{S[b.dataset.k].splice(b.dataset.x,1);save();render()});
+}
+$('#back').onclick=()=>go(screen==='home'||screen==='lists'||(screen==='report')||!boss()?'home':'report');
+$('#lists').onclick=()=>go('lists');
+$('#out').onclick=async()=>{ // на общем устройстве не оставляем чужие данные
+ unsubs.forEach(u=>u());unsubs=[];await signOut(auth);await terminate(fs);try{await clearIndexedDbPersistence(fs)}catch(e){}location.reload()};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+render();
+</script></body></html>
